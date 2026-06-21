@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ข้อมูลการสมัครเรียน มหาวิทยาลัยอุบลราชธานี (Health Dashboard)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- PapaParse for CSV parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'sans-serif'],
+                    },
+                    colors: {
+                        primary: '#3b82f6',
+                        secondary: '#10b981',
+                        accent: '#8b5cf6',
+                        dark: '#1e293b',
+                        light: '#f8fafc'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #f1f5f9;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+            border-radius: 1rem;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .glass-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .tab-btn.active {
+            border-bottom: 3px solid #fff;
+            opacity: 1;
+            font-weight: 600;
+        }
+        .tab-btn {
+            opacity: 0.7;
+            transition: all 0.2s;
+        }
+        .tab-btn:hover {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased font-sans min-h-screen flex flex-col">
+
+    <!-- Navbar -->
+    <nav class="bg-gradient-to-r from-blue-600 to-indigo-700 text-white shadow-lg sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col md:flex-row md:items-center justify-between h-auto md:h-16 py-3 md:py-0">
+                <div class="flex items-center gap-3 mb-3 md:mb-0">
+                    <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                    <span class="font-bold text-lg md:text-xl tracking-wide">ระบบตรวจสุขภาพ ม.อุบลราชธานี</span>
+                </div>
+                <!-- Navigation Tabs -->
+                <div class="flex space-x-6 overflow-x-auto pb-1 md:pb-0" id="tabs">
+                    <button onclick="switchTab('dashboardView', this)" class="tab-btn active pb-2 md:pb-0 whitespace-nowrap">
+                        📊 ภาพรวมข้อมูล (Dashboard)
+                    </button>
+                    <button onclick="switchTab('searchView', this)" class="tab-btn pb-2 md:pb-0 whitespace-nowrap">
+                        🔍 ค้นหาผลรายบุคคล
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
+        
+        <!-- Loading State -->
+        <div id="loading" class="flex flex-col items-center justify-center py-20">
+            <div class="loader mb-4"></div>
+            <p class="text-slate-500 font-medium animate-pulse">กำลังโหลดข้อมูล Real-time...</p>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- VIEW 1: DASHBOARD OVERVIEW                 -->
+        <!-- ========================================== -->
+        <div id="dashboardView" class="hidden space-y-6 animate-fade-in">
+            
+            <!-- Summary Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                <div class="glass-card p-6 flex items-center justify-between border-l-4 border-blue-500">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500 mb-1">จำนวนผู้เข้ารับบริการทั้งหมด</p>
+                        <h3 class="text-3xl font-bold text-slate-800" id="totalCount">0</h3>
+                    </div>
+                    <div class="p-3 bg-blue-100 rounded-full text-blue-600">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                    </div>
+                </div>
+                <div class="glass-card p-6 flex items-center justify-between border-l-4 border-pink-500">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500 mb-1">เพศหญิง</p>
+                        <h3 class="text-3xl font-bold text-slate-800" id="femaleCount">0</h3>
+                    </div>
+                    <div class="p-3 bg-pink-100 rounded-full text-pink-600">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+                    </div>
+                </div>
+                <div class="glass-card p-6 flex items-center justify-between border-l-4 border-indigo-500">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500 mb-1">เพศชาย</p>
+                        <h3 class="text-3xl font-bold text-slate-800" id="maleCount">0</h3>
+                    </div>
+                    <div class="p-3 bg-indigo-100 rounded-full text-indigo-600">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+                    </div>
+                </div>
+                <div class="glass-card p-6 flex items-center justify-between border-l-4 border-green-500">
+                    <div>
+                        <p class="text-sm font-medium text-slate-500 mb-1">อายุเฉลี่ย (ปี)</p>
+                        <h3 class="text-3xl font-bold text-slate-800" id="avgAge">0</h3>
+                    </div>
+                    <div class="p-3 bg-green-100 rounded-full text-green-600">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="glass-card p-6">
+                    <h3 class="text-lg font-bold text-slate-700 mb-4 flex items-center gap-2">
+                        <span class="w-2 h-6 bg-blue-500 rounded-full"></span> สัดส่วนเพศ
+                    </h3>
+                    <div class="relative h-64 w-full flex justify-center">
+                        <canvas id="genderChart"></canvas>
+                    </div>
+                </div>
+                <div class="glass-card p-6">
+                    <h3 class="text-lg font-bold text-slate-700 mb-4 flex items-center gap-2">
+                        <span class="w-2 h-6 bg-purple-500 rounded-full"></span> ช่วงอายุ
+                    </h3>
+                    <div class="relative h-64 w-full">
+                        <canvas id="ageChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="glass-card p-6">
+                    <h3 class="text-lg font-bold text-slate-700 mb-4 flex items-center gap-2">
+                        <span class="w-2 h-6 bg-green-500 rounded-full"></span> ผลประเมิน BMI
+                    </h3>
+                    <div class="relative h-80 w-full">
+                        <canvas id="bmiChart"></canvas>
+                    </div>
+                </div>
+                <div class="glass-card p-6">
+                    <h3 class="text-lg font-bold text-slate-700 mb-4 flex items-center gap-2">
+                        <span class="w-2 h-6 bg-red-500 rounded-full"></span> การคัดกรองโรค NCDs (จำนวนผู้ที่พบความผิดปกติ/เสี่ยง)
+                    </h3>
+                    <div class="relative h-80 w-full">
+                        <canvas id="ncdChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            
+        </div>
+
+        <!-- ========================================== -->
+        <!-- VIEW 2: PATIENT SEARCH (INDIVIDUAL RESULTS)-->
+        <!-- ========================================== -->
+        <div id="searchView" class="hidden space-y-6">
+            <div class="glass-card p-8 max-w-2xl mx-auto mt-6 text-center">
+                <h2 class="text-2xl font-bold text-slate-800 mb-2">ตรวจสอบผลการตรวจสุขภาพ</h2>
+                <p class="text-slate-500 mb-6">กรอกหมายเลขประจำตัวประชาชน 13 หลัก ของคุณเพื่อดูผลการตรวจ</p>
+                
+                <form id="searchForm" class="flex flex-col sm:flex-row gap-3 justify-center" onsubmit="event.preventDefault(); searchPatient();">
+                    <input type="text" id="idInput" placeholder="เลขบัตรประชาชน 13 หลัก" maxlength="13" pattern="\d{13}" title="กรุณากรอกตัวเลข 13 หลัก" class="px-4 py-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent flex-grow text-center sm:text-left text-lg shadow-sm" required>
+                    <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition duration-200 shadow-md flex items-center justify-center gap-2 whitespace-nowrap">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                        ค้นหา
+                    </button>
+                </form>
+                
+                <div id="searchError" class="hidden mt-4 text-red-500 bg-red-50 py-2 px-4 rounded border border-red-100 font-medium text-sm">
+                    ไม่พบข้อมูลผู้ป่วย หรือกรอกหมายเลขไม่ถูกต้อง
+                </div>
+            </div>
+
+            <!-- Patient Result Card (Hidden initially) -->
+            <div id="patientResult" class="hidden max-w-4xl mx-auto">
+                <div class="glass-card overflow-hidden">
+                    <!-- Result Header -->
+                    <div class="bg-gradient-to-r from-teal-500 to-emerald-600 px-6 py-4 text-white flex justify-between items-center">
+                        <h3 class="text-xl font-bold flex items-center gap-2">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+                            ข้อมูลสุขภาพส่วนบุคคล
+                        </h3>
+                        <span id="resDate" class="text-sm bg-white/20 px-3 py-1 rounded-full backdrop-blur-sm">วันที่ตรวจ: -</span>
+                    </div>
+
+                    <!-- Result Body -->
+                    <div class="p-6 sm:p-8 space-y-8">
+                        <!-- Profile Section -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pb-6 border-b border-slate-100">
+                            <div>
+                                <p class="text-sm text-slate-500 mb-1">ชื่อ-นามสกุล</p>
+                                <p class="text-lg font-bold text-slate-800" id="resName">-</p>
+                            </div>
+                            <div>
+                                <p class="text-sm text-slate-500 mb-1">HN (Hospital Number)</p>
+                                <p class="text-lg font-bold text-slate-800" id="resHn">-</p>
+                            </div>
+                        </div>
+
+                        <!-- Vitals Section -->
+                        <div>
+                            <h4 class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4">ข้อมูลร่างกาย (Vitals & BMI)</h4>
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                                <div class="bg-slate-50 p-4 rounded-lg text-center">
+                                    <p class="text-xs text-slate-500">อายุ</p>
+                                    <p class="text-xl font-bold text-slate-700 mt-1"><span id="resAge">-</span> <span class="text-sm font-normal text-slate-400">ปี</span></p>
+                                </div>
+                                <div class="bg-slate-50 p-4 rounded-lg text-center">
+                                    <p class="text-xs text-slate-500">น้ำหนัก/ส่วนสูง</p>
+                                    <p class="text-lg font-bold text-slate-700 mt-1"><span id="resWeight">-</span>/<span id="resHeight">-</span></p>
+                                </div>
+                                <div class="bg-slate-50 p-4 rounded-lg text-center border-b-4" id="bmiBorder">
+                                    <p class="text-xs text-slate-500">BMI</p>
+                                    <p class="text-xl font-bold text-slate-700 mt-1" id="resBmi">-</p>
+                                </div>
+                                <div class="bg-slate-50 p-4 rounded-lg text-center">
+                                    <p class="text-xs text-slate-500">ความดัน (BP)</p>
+                                    <p class="text-xl font-bold text-slate-700 mt-1" id="resBp">-</p>
+                                </div>
+                            </div>
+                            <div class="mt-3 text-sm p-3 bg-blue-50 text-blue-800 rounded-lg border border-blue-100" id="resBmiText">
+                                -
+                            </div>
+                        </div>
+
+                        <!-- NCD Section -->
+                        <div>
+                            <h4 class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4">ผลคัดกรองความเสี่ยงโรค (NCDs)</h4>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <div class="border p-4 rounded-lg" id="ncdDmBox">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <div class="w-8 h-8 rounded-full flex items-center justify-center bg-slate-100" id="ncdDmIcon">🩺</div>
+                                        <p class="font-bold text-slate-700">เบาหวาน (DM)</p>
+                                    </div>
+                                    <p class="text-sm text-slate-600" id="resDm">-</p>
+                                </div>
+                                <div class="border p-4 rounded-lg" id="ncdHtBox">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <div class="w-8 h-8 rounded-full flex items-center justify-center bg-slate-100" id="ncdHtIcon">🩺</div>
+                                        <p class="font-bold text-slate-700">ความดัน (HT)</p>
+                                    </div>
+                                    <p class="text-sm text-slate-600" id="resHt">-</p>
+                                </div>
+                                <div class="border p-4 rounded-lg" id="ncdDlpBox">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <div class="w-8 h-8 rounded-full flex items-center justify-center bg-slate-100" id="ncdDlpIcon">🩺</div>
+                                        <p class="font-bold text-slate-700">ไขมัน (DLP)</p>
+                                    </div>
+                                    <p class="text-sm text-slate-600" id="resDlp">-</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Doctor Advice Section -->
+                        <div class="bg-amber-50 p-5 rounded-lg border border-amber-100">
+                            <h4 class="font-bold text-amber-800 mb-2 flex items-center gap-2">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                คำแนะนำจากแพทย์ / สิ่งที่ต้องติดตาม
+                            </h4>
+                            <p class="text-amber-900 text-sm whitespace-pre-line" id="resAdvice">-</p>
+                        </div>
+                        
+                        <!-- PDF Download Action -->
+                        <div class="flex justify-center pt-4" id="pdfLinkContainer">
+                            <!-- Link injected via JS -->
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <footer class="bg-white border-t border-slate-200 mt-auto py-6">
+        <div class="max-w-7xl mx-auto px-4 text-center text-slate-500 text-sm">
+            &copy; <script>document.write(new Date().getFullYear())</script> ระบบตรวจสอบสุขภาพ | ข้อมูลส่วนบุคคลโปรดเก็บรักษาเป็นความลับ
+        </div>
+    </footer>
+
+    <script>
+        const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vR6GOcCQ4yO6kcOGQ4mstMFi21LEFVCdJ_A-qiKOlFUr64y18n1xDrTU4JX0gLHuQOXNojq64Pla6qv/pub?gid=0&single=true&output=csv";
+        let globalData = [];
+        let genderChart, ageChart, bmiChart, ncdChart;
+
+        async function initDashboard() {
+            try {
+                const response = await fetch(CSV_URL);
+                const csvText = await response.text();
+                
+                Papa.parse(csvText, {
+                    header: true,
+                    skipEmptyLines: true,
+                    complete: function(results) {
+                        globalData = results.data;
+                        processDashboardData(globalData);
+                        
+                        document.getElementById('loading').classList.add('hidden');
+                        document.getElementById('dashboardView').classList.remove('hidden');
+                    }
+                });
+            } catch (error) {
+                console.error("Error fetching data:", error);
+                document.getElementById('loading').innerHTML = `<p class="text-red-500 font-bold">เกิดข้อผิดพลาดในการโหลดข้อมูล โปรดตรวจสอบการเชื่อมต่ออินเทอร์เน็ต</p>`;
+            }
+        }
+
+        // --- Tab Logic ---
+        function switchTab(viewId, btnElement) {
+            document.getElementById('dashboardView').classList.add('hidden');
+            document.getElementById('searchView').classList.add('hidden');
+            
+            document.getElementById(viewId).classList.remove('hidden');
+
+            const btns = document.querySelectorAll('.tab-btn');
+            btns.forEach(btn => btn.classList.remove('active'));
+            btnElement.classList.add('active');
+        }
+
+        // --- Dashboard Logic ---
+        function processDashboardData(data) {
+            let total = data.length;
+            let male = 0; let female = 0;
+            let totalAge = 0; let validAgeCount = 0;
+
+            const ageGroups = { '18-25': 0, '26-35': 0, '36-45': 0, '46-55': 0, '56-65': 0, '>65': 0 };
+            const bmiCounts = {};
+            const ncdCounts = { 'เบาหวาน (DM)': 0, 'ความดัน (HT)': 0, 'ไขมัน (DLP)': 0 };
+
+            data.forEach(row => {
+                const title = row['คำนำหน้า'] || '';
+                if (title.includes('นาย') && !title.includes('นาง')) male++;
+                else if (title.includes('นาง') || title.includes('นางสาว')) female++;
+
+                const age = parseInt(row['อายุ']);
+                if (!isNaN(age)) {
+                    totalAge += age;
+                    validAgeCount++;
+                    if (age <= 25) ageGroups['18-25']++;
+                    else if (age <= 35) ageGroups['26-35']++;
+                    else if (age <= 45) ageGroups['36-45']++;
+                    else if (age <= 55) ageGroups['46-55']++;
+                    else if (age <= 65) ageGroups['56-65']++;
+                    else ageGroups['>65']++;
+                }
+
+                let bmiText = row['แปลผล BMI'] || 'ไม่ระบุ';
+                if (bmiText.includes('ปกติ')) bmiText = 'ปกติ';
+                else if (bmiText.includes('อ้วนระดับ 1')) bmiText = 'อ้วนระดับ 1';
+                else if (bmiText.includes('อ้วนระดับ 2')) bmiText = 'อ้วนระดับ 2';
+                else if (bmiText.includes('อ้วนระดับ 3')) bmiText = 'อ้วนระดับ 3';
+                else if (bmiText.includes('ผอม') || bmiText.includes('น้อย')) bmiText = 'น้ำหนักน้อย';
+                bmiCounts[bmiText] = (bmiCounts[bmiText] || 0) + 1;
+
+                const dmText = row['คัดกรอง NCD (DM)'] || '';
+                const htText = row['คัดกรอง NCD (HT)'] || '';
+                const dlpText = row['คัดกรอง NCD (DLP)'] || '';
+                if (dmText.includes('ผิดปกติ') || dmText.includes('เสี่ยง')) ncdCounts['เบาหวาน (DM)']++;
+                if (htText.includes('ผิดปกติ') || htText.includes('เสี่ยง') || htText.includes('>=')) ncdCounts['ความดัน (HT)']++;
+                if (dlpText.includes('ผิดปกติ') || dlpText.includes('สูง')) ncdCounts['ไขมัน (DLP)']++;
+            });
+
+            document.getElementById('totalCount').innerText = total;
+            document.getElementById('maleCount').innerText = male;
+            document.getElementById('femaleCount').innerText = female;
+            document.getElementById('avgAge').innerText = validAgeCount > 0 ? Math.round(totalAge / validAgeCount) : 0;
+
+            renderGenderChart(male, female);
+            renderAgeChart(ageGroups);
+            renderBmiChart(bmiCounts);
+            renderNcdChart(ncdCounts);
+        }
+
+        // --- Search Patient Logic ---
+        function searchPatient() {
+            const inputId = document.getElementById('idInput').value.trim();
+            const errorDiv = document.getElementById('searchError');
+            const resultDiv = document.getElementById('patientResult');
+            
+            errorDiv.classList.add('hidden');
+            resultDiv.classList.add('hidden');
+
+            if (!inputId || inputId.length !== 13) {
+                errorDiv.innerText = "กรุณากรอกเลขบัตรประชาชน 13 หลักให้ครบถ้วน";
+                errorDiv.classList.remove('hidden');
+                return;
+            }
+
+            // Find in globalData
+            const patient = globalData.find(row => (row['เลขบัตรประชาชน'] || '').trim() === inputId);
+
+            if (patient) {
+                renderPatientResult(patient);
+                resultDiv.classList.remove('hidden');
+            } else {
+                errorDiv.innerText = "ไม่พบข้อมูลที่ตรงกับเลขบัตรประชาชนนี้ กรุณาตรวจสอบอีกครั้ง";
+                errorDiv.classList.remove('hidden');
+            }
+        }
+
+        function renderPatientResult(p) {
+            document.getElementById('resName').innerText = `${p['คำนำหน้า']||''} ${p['ชื่อ']||''} ${p['สกุล']||''}`;
+            document.getElementById('resHn').innerText = p['HN'] || 'ไม่ระบุ';
+            document.getElementById('resDate').innerText = `วันที่รับบริการ: ${p['วันที่เข้ารับบริการ'] || '-'}`;
+            document.getElementById('resAge').innerText = p['อายุ'] || '-';
+            document.getElementById('resWeight').innerText = p['นน'] || '-';
+            document.getElementById('resHeight').innerText = p['ส'] || '-';
+            
+            const bmi = parseFloat(p['BMI']);
+            document.getElementById('resBmi').innerText = !isNaN(bmi) ? bmi.toFixed(2) : '-';
+            document.getElementById('resBmiText').innerText = p['แปลผล BMI'] || '-';
+            document.getElementById('resBp').innerText = p['BP'] || '-';
+
+            // BMI Color Code
+            const bmiBox = document.getElementById('bmiBorder');
+            bmiBox.className = "bg-slate-50 p-4 rounded-lg text-center border-b-4"; // reset
+            if (p['แปลผล BMI']?.includes('ปกติ')) bmiBox.classList.add('border-green-500');
+            else if (p['แปลผล BMI']?.includes('น้อย')) bmiBox.classList.add('border-amber-500');
+            else if (p['แปลผล BMI']?.includes('อ้วน')) bmiBox.classList.add('border-red-500');
+            else bmiBox.classList.add('border-slate-300');
+
+            // NCD Formatting Helper
+            const formatNcd = (val, boxId, iconId) => {
+                const box = document.getElementById(boxId);
+                const icon = document.getElementById(iconId);
+                const text = val || 'ไม่เข้าเกณฑ์ / ไม่ได้ตรวจ';
+                box.className = "border p-4 rounded-lg"; // reset
+                
+                if (text.includes('ผิดปกติ') || text.includes('เสี่ยง') || text.includes('สูง') || text.includes('>=')) {
+                    box.classList.add('border-red-300', 'bg-red-50');
+                    icon.classList.replace('bg-slate-100', 'bg-red-100');
+                    icon.classList.add('text-red-500');
+                } else if (text.includes('ปกติ') || text.includes('ไม่เข้าเกณฑ์')) {
+                    box.classList.add('border-green-300', 'bg-green-50');
+                    icon.classList.replace('bg-slate-100', 'bg-green-100');
+                    icon.classList.add('text-green-500');
+                } else {
+                    box.classList.add('border-slate-200');
+                }
+                return text;
+            };
+
+            document.getElementById('resDm').innerText = formatNcd(p['คัดกรอง NCD (DM)'], 'ncdDmBox', 'ncdDmIcon');
+            document.getElementById('resHt').innerText = formatNcd(p['คัดกรอง NCD (HT)'], 'ncdHtBox', 'ncdHtIcon');
+            document.getElementById('resDlp').innerText = formatNcd(p['ตัวผิดปกติ+แนะนำ'], 'ncdDlpBox', 'ncdDlpIcon'); // Using 'ตัวผิดปกติ+แนะนำ' for lipid details as per data
+
+            // Advice
+            let adviceText = `ผลการตรวจอื่นๆ: ${p['ผลตรวจอื่นๆ'] || '-'}\n`;
+            if(p['ความเห็นแพทย์']) adviceText += `ความเห็นแพทย์: ${p['ความเห็นแพทย์']}\n`;
+            if(p['คำแนะนำ(กรณีCXR ผิดปกติ)']) adviceText += `CXR: ${p['คำแนะนำ(กรณีCXR ผิดปกติ)']}\n`;
+            if(p['F/Uเรื่อง']) adviceText += `\nติดตามอาการ (F/U): เรื่อง ${p['F/Uเรื่อง']} ภายใน ${p['ระยะเวลาF/U']||'-'}`;
+            
+            document.getElementById('resAdvice').innerText = adviceText;
+
+            // PDF Download
+            const pdfContainer = document.getElementById('pdfLinkContainer');
+            const pdfLink = p['Merged Doc URL - Summary report'];
+            if (pdfLink && pdfLink.includes('http')) {
+                pdfContainer.innerHTML = `
+                    <a href="${pdfLink}" target="_blank" class="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white font-medium py-3 px-8 rounded-full transition shadow-lg">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                        ดูไฟล์สรุปผลการตรวจสุขภาพ (PDF)
+                    </a>
+                `;
+            } else {
+                pdfContainer.innerHTML = `<p class="text-slate-400 text-sm">ไม่พบไฟล์เอกสารสรุปผลแบบ PDF</p>`;
+            }
+        }
+
+        // --- Chart Renderers (unchanged logic, refactored into functions) ---
+        function renderGenderChart(male, female) {
+            const ctx = document.getElementById('genderChart').getContext('2d');
+            if(genderChart) genderChart.destroy();
+            genderChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['ชาย', 'หญิง', 'อื่นๆ'],
+                    datasets: [{
+                        data: [male, female, Math.max(0, parseInt(document.getElementById('totalCount').innerText) - male - female)],
+                        backgroundColor: ['#6366f1', '#ec4899', '#cbd5e1'],
+                        borderWidth: 0, hoverOffset: 4
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { font: { family: 'Prompt' } } } }, cutout: '65%' }
+            });
+        }
+
+        function renderAgeChart(ageGroups) {
+            const ctx = document.getElementById('ageChart').getContext('2d');
+            if(ageChart) ageChart.destroy();
+            ageChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: Object.keys(ageGroups),
+                    datasets: [{ label: 'จำนวนคน', data: Object.values(ageGroups), backgroundColor: '#8b5cf6', borderRadius: 6 }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { borderDash: [4, 4] } }, x: { grid: { display: false } } } }
+            });
+        }
+
+        function renderBmiChart(bmiCounts) {
+            const ctx = document.getElementById('bmiChart').getContext('2d');
+            if(bmiChart) bmiChart.destroy();
+            const labels = Object.keys(bmiCounts); const data = Object.values(bmiCounts);
+            const bgColors = labels.map(label => {
+                if(label === 'ปกติ') return '#10b981'; if(label === 'น้ำหนักน้อย') return '#f59e0b';
+                if(label.includes('อ้วนระดับ 1')) return '#f97316'; if(label.includes('อ้วนระดับ 2')) return '#ef4444';
+                if(label.includes('อ้วนระดับ 3')) return '#991b1b'; return '#94a3b8';
+            });
+            bmiChart = new Chart(ctx, {
+                type: 'bar',
+                data: { labels: labels, datasets: [{ label: 'จำนวน', data: data, backgroundColor: bgColors, borderRadius: 4 }] },
+                options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, grid: { borderDash: [4, 4] } }, y: { grid: { display: false } } } }
+            });
+        }
+
+        function renderNcdChart(ncdCounts) {
+            const ctx = document.getElementById('ncdChart').getContext('2d');
+            if(ncdChart) ncdChart.destroy();
+            ncdChart = new Chart(ctx, {
+                type: 'polarArea',
+                data: {
+                    labels: Object.keys(ncdCounts),
+                    datasets: [{ data: Object.values(ncdCounts), backgroundColor: ['rgba(239, 68, 68, 0.7)', 'rgba(245, 158, 11, 0.7)', 'rgba(59, 130, 246, 0.7)'], borderWidth: 2 }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { font: { family: 'Prompt' } } } } }
+            });
+        }
+
+        // Initialize
+        window.addEventListener('DOMContentLoaded', initDashboard);
+    </script>
+</body>
+</html>
